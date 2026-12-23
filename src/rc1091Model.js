@@ -377,6 +377,9 @@ export function createRC1091Model() {
     dialGeo,
     new THREE.MeshStandardMaterial({
       map: dialTex,
+      emissive: 0xffc98a,
+      emissiveMap: dialTex,
+      emissiveIntensity: 0,
       roughness: 0.78,
       metalness: 0.05,
     })
@@ -437,6 +440,9 @@ export function createRC1091Model() {
     drumGeo,
     new THREE.MeshStandardMaterial({
       map: drumTex,
+      emissive: 0xffc98a,
+      emissiveMap: drumTex,
+      emissiveIntensity: 0,
       roughness: 0.58,
       metalness: 0.08,
     })
@@ -949,6 +955,15 @@ export function createRC1091Model() {
     hangerPivot.rotation.x = -angleRad;
   };
 
+  // Backlight for Nite mode: 0 = off, 1 = fully lit
+  const setDialGlow = (amount) => {
+    dialMesh.material.emissiveIntensity = amount * 1.1;
+    drumMesh.material.emissiveIntensity = amount * 1.3;
+    handCreamMat.emissive.setHex(0xffc98a).multiplyScalar(amount * 0.75);
+    coralMat.emissive.setHex(0xe04a3a).multiplyScalar(amount * 0.6);
+    blueMat.emissive.setHex(0x6ea6cc).multiplyScalar(amount * 0.45);
+  };
+
   // Initial iconic pose matching the reference eBay photo:
   // ~9:47 AM, alarm around 7:30, tuned to 1000 kHz ("10" centered in window!), mode OFF
   setClockHands(9 * 60 + 47, 22);
@@ -969,6 +984,7 @@ export function createRC1091Model() {
       setRearKnobPulled,
       setRearKnobAngle,
       setHangerAngle,
+      setDialGlow,
     },
   };
 }

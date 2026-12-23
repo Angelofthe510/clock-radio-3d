@@ -65,6 +65,35 @@ const fillLight = new THREE.DirectionalLight(0xfff0dc, 0.65);
 fillLight.position.set(-16, 10, 18);
 scene.add(fillLight);
 
+// ---------- Day / Nite ----------
+const THEMES = {
+  day: {
+    background: new THREE.Color(0xeae4db),
+    key: new THREE.Color(0xfff5e4),
+    hemi: 0.82, keyI: 2.25, rim: 1.05, fill: 0.65, env: 0.65, glow: 0,
+  },
+  nite: {
+    background: new THREE.Color(0x0d1220),
+    key: new THREE.Color(0x9db8f0), // moonlight
+    hemi: 0.08, keyI: 0.3, rim: 0.28, fill: 0.05, env: 0.09, glow: 1,
+  },
+};
+let niteAmount = 0; // 0 = day, 1 = nite, eased in the animation loop
+
+function applyNiteAmount(t) {
+  const { day, nite } = THEMES;
+  const mix = (key) => THREE.MathUtils.lerp(day[key], nite[key], t);
+  scene.background.lerpColors(day.background, nite.background, t);
+  scene.fog.color.copy(scene.background);
+  keyLight.color.lerpColors(day.key, nite.key, t);
+  hemiLight.intensity = mix('hemi');
+  keyLight.intensity = mix('keyI');
+  rimLight.intensity = mix('rim');
+  fillLight.intensity = mix('fill');
+  scene.environmentIntensity = mix('env');
+  radio.controls.setDialGlow(mix('glow'));
+}
+
 // ---------- Warm Wood Tabletop ----------
 const { map: woodMap, roughnessMap: woodRough } = createWoodTableTextures();
 const tableMat = new THREE.MeshStandardMaterial({
@@ -87,6 +116,15 @@ scene.add(radio.root);
 const audio = new RadioAudioEngine();
 
 // ---------- Interactive State ----------
+// Remember the visitor's Day/Nite choice (storage can be blocked, so fail quietly)
+function loadNite() {
+  try {
+    return localStorage.getItem('clock-radio-theme') === 'nite';
+  } catch {
+    return false;
+  }
+}
+
 const nowDate = new Date();
 const state = {
   // Start with current local clock time (plus live ticking!)
@@ -100,6 +138,7 @@ const state = {
   rearKnobAngle: 0,
   hangerOpen: false,
   hangerAngle: 0,
+  nite: loadNite(),
   alarming: false,
   alarmLastTriggeredMin: -1,
 };
@@ -124,6 +163,8 @@ const elSetBtn = document.getElementById('btn-set-toggle');
 const elSetLabel = document.getElementById('set-mode-label');
 const elHangerBtn = document.getElementById('btn-hanger');
 const elAlarmBtn = document.getElementById('btn-alarm-test');
+const elThemeBtn = document.getElementById('btn-theme');
+const elThemeLabel = document.getElementById('theme-label');
 const viewButtons = Array.from(document.querySelectorAll('[data-view]'));
 
 function formatClock(totalMins) {
@@ -232,6 +273,28 @@ elAlarmBtn.addEventListener('click', () => {
   audio.setAlarming(state.alarming);
   updateHUD();
 });
+
+function setNite(on) {
+  state.nite = on;
+  document.documentElement.dataset.theme = on ? 'nite' : 'day';
+  elThemeLabel.textContent = on ? 'NITE' : 'DAY';
+  try {
+    localStorage.setItem('clock-radio-theme', on ? 'nite' : 'day');
+  } catch {
+    // Not remembered between visits, but still works now
+  }
+}
+
+elThemeBtn.addEventListener('click', () => {
+  audio.ensureStarted();
+  setNite(!state.nite);
+  audio.playClickSound(state.nite ? 620 : 1050);
+  updateHUD();
+});
+
+setNite(state.nite);
+niteAmount = state.nite ? 1 : 0;
+applyNiteAmount(niteAmount);
 
 function cycleMode() {
   const order = ['AUTO', 'OFF', 'ON'];
@@ -432,6 +495,14 @@ function animate(now) {
   const targetHanger = state.hangerOpen ? Math.PI * 0.52 : 0;
   state.hangerAngle += (targetHanger - state.hangerAngle) * Math.min(1, dt * 8);
   radio.controls.setHangerAngle(state.hangerAngle);
+
+  // Fade between Day and Nite
+  const targetNite = state.nite ? 1 : 0;
+  if (niteAmount !== targetNite) {
+    niteAmount += (targetNite - niteAmount) * Math.min(1, dt * 5);
+    if (Math.abs(targetNite - niteAmount) < 0.002) niteAmount = targetNite;
+    applyNiteAmount(niteAmount);
+  }
 
   // Smooth camera preset transitions
   if (camAnim) {
