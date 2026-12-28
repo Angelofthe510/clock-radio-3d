@@ -1,10 +1,11 @@
 import './style.css';
+import { AM_MIN_KHZ, AM_MAX_KHZ, clampFrequency } from './amDial.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createRC1091Model } from './rc1091Model.js';
 import { createWoodTableTextures } from './textures.js';
-import { RadioAudioEngine } from './radioAudio.js';
+import { AM_STATIONS, RadioAudioEngine } from './radioAudio.js';
 
 // ---------- Renderer & Scene ----------
 const canvas = document.getElementById('scene-canvas');
@@ -132,7 +133,7 @@ const state = {
   clockSeconds: nowDate.getSeconds(),
   alarmMinutes: 7 * 60 + 30,
   mode: 'OFF',            // 'AUTO' | 'OFF' | 'ON'
-  freq: 1000,             // kHz (530..1600) — starts centered on "10"
+  freq: 1000,             // kHz (525..1605), starts at 1000
   volume: 0.55,           // 0..1
   setTarget: 'TIME',      // 'TIME' (pushed in) | 'ALARM' (pulled out)
   rearKnobAngle: 0,
@@ -157,6 +158,8 @@ const elAlarm = document.getElementById('readout-alarm');
 const elMode = document.getElementById('readout-mode');
 const elFreq = document.getElementById('readout-freq');
 const elStation = document.getElementById('readout-station');
+const elKablBtn = document.getElementById('btn-kabl');
+const elStationListen = document.getElementById('station-listen');
 const elTooltip = document.getElementById('knob-tooltip');
 const elHint = document.getElementById('hint-chip');
 const elSetBtn = document.getElementById('btn-set-toggle');
@@ -189,11 +192,17 @@ function updateHUD() {
   elAlarmBtn.textContent = state.alarming ? 'Stop Alarm' : 'Test Alarm';
 
   const info = audio.getStationInfo(state.freq);
+  const externalTuned = Boolean(info.station?.listenUrl && info.strength > 0.35);
+  const showLiveLink = externalTuned && state.mode === 'ON' && !state.alarming;
+  elStationListen.hidden = !showLiveLink;
+  if (showLiveLink) elStationListen.href = info.station.listenUrl;
+  else elStationListen.removeAttribute('href');
+  elKablBtn.setAttribute('aria-pressed', String(externalTuned));
   elStation.classList.remove('is-tuned', 'is-alarming');
   if (state.alarming) {
     elStation.classList.add('is-alarming');
     elStation.textContent = state.mode === 'AUTO'
-      ? `ALARM · Radio Wake-Up (${Math.round(state.freq)} kHz)`
+      ? (info.station?.listenUrl ? 'ALARM · Electric Buzzer' : `ALARM · Radio Wake-Up (${Math.round(state.freq)} kHz)`)
       : 'ALARM · Electric Buzzer';
   } else if (!audio.initialized) {
     elStation.textContent = 'Click any knob to enable audio';
@@ -203,13 +212,27 @@ function updateHUD() {
     elStation.textContent = `Auto wake armed for ${formatClock(state.alarmMinutes)}`;
   } else if (info.station && info.strength > 0.35) {
     elStation.classList.add('is-tuned');
-    elStation.textContent = `Tuned · ${info.station.name}`;
+    elStation.textContent = externalTuned ? `Tuned · ${info.station.name} (live)` : `Tuned · ${info.station.name}`;
   } else if (info.station) {
     elStation.textContent = `Weak signal · ${info.station.name}`;
   } else {
     elStation.textContent = 'Static · Turn TUNING knob';
   }
 }
+
+elKablBtn.addEventListener('click', () => {
+  const kabl = AM_STATIONS.find((station) => station.name === 'KABL Radio');
+  state.freq = kabl.freq;
+  state.mode = 'ON';
+  state.alarming = false;
+  radio.controls.setFrequency(state.freq);
+  radio.controls.setModeKnob(state.mode);
+  audio.setFrequency(state.freq);
+  audio.setMode(state.mode);
+  audio.setAlarming(false);
+  audio.ensureStarted();
+  updateHUD();
+});
 
 updateHUD();
 
@@ -314,7 +337,7 @@ let hoveredControl = null;
 let dragState = null;
 
 const CONTROL_LABELS = {
-  tuning: 'TUNING · Drag up/down (530–1600 kHz)',
+  tuning: `TUNING · Drag up/down (${AM_MIN_KHZ}–${AM_MAX_KHZ} kHz)`,
   volume: 'VOLUME · Drag up/down',
   mode:   'AUTO / OFF / ON · Click to switch',
   set:    () => state.setTarget === 'TIME'
@@ -359,7 +382,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
     dragState.lastY = e.clientY;
 
     if (dragState.controlId === 'tuning') {
-      state.freq = Math.max(530, Math.min(1600, state.freq + dy * 2.6));
+      state.freq = clampFrequency(state.freq + dy * 2.6);
       radio.controls.setFrequency(state.freq);
       audio.setFrequency(state.freq);
       const info = audio.getStationInfo(state.freq);

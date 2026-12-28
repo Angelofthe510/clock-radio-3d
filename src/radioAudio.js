@@ -1,15 +1,18 @@
 /**
  * Authentic 1970s AM Clock Radio Web Audio Engine
  * - Built-in AM static, soft crackle, and subtle heterodyne tuning whistle
- * - 6 curated retro AM stations synthesized live so audio works 100% offline
+ * - 6 simulated AM stations work offline; KABL 960 opens a separate live player
  * - Band-limited through a warm mono tabletop speaker filter (320Hz - 3.4kHz)
  * - Classic AC buzzer / radio wake-up alarm
  */
+
+import { clampFrequency } from './amDial.js';
 
 export const AM_STATIONS = [
   { freq: 590, name: 'KTIM Time & Weather', genre: 'tone' },
   { freq: 710, name: 'KGLD Golden 70s', genre: 'rhodes' },
   { freq: 880, name: 'WCBM News & Traffic', genre: 'ticker' },
+  { freq: 960, name: 'KABL Radio', genre: 'external', listenUrl: 'https://stationplaylist.com/playstream.asp?mount=listen.aac&port=7104&autoplay=1&title=KABL%20Radio' },
   { freq: 1040, name: 'WJAZ Midnight Lounge', genre: 'jazz' },
   { freq: 1230, name: 'KSPC Space Age Hi-Fi', genre: 'space' },
   { freq: 1460, name: 'KOLD Oldies Organ', genre: 'organ' },
@@ -162,7 +165,7 @@ export class RadioAudioEngine {
   }
 
   setFrequency(freq) {
-    this.freq = Math.max(530, Math.min(1600, freq));
+    this.freq = clampFrequency(freq);
     this._updateLevels();
   }
 
@@ -210,7 +213,9 @@ export class RadioAudioEngine {
     const info = this.getStationInfo();
     this._currentStation = info.station;
 
-    const targetMaster = radioAudible ? this.volume * 0.65 : 0;
+    // This preset opens the station's own player. Do not synthesize or mix a programme at 960.
+    const externalTuned = Boolean(info.station?.listenUrl && info.strength > 0.35);
+    const targetMaster = radioAudible && !externalTuned ? this.volume * 0.65 : 0;
     this.masterGain.gain.setTargetAtTime(targetMaster, now, 0.06);
 
     // Static lowers cleanly as you lock onto a station carrier
@@ -225,11 +230,11 @@ export class RadioAudioEngine {
     this.whistleGain.gain.setTargetAtTime(whistleAmt, now, 0.04);
 
     // Station program level
-    const stationAmt = info.strength * info.strength * 0.85;
+    const stationAmt = info.station?.listenUrl ? 0 : info.strength * info.strength * 0.85;
     this.stationGain.gain.setTargetAtTime(stationAmt, now, 0.06);
 
-    // Buzzer alarm sounds when alarming and mode is not AUTO (or if user tests while OFF)
-    const buzzerOn = this.isAlarming && this.mode !== 'AUTO';
+    // A live-player preset cannot wake the user from this tab; keep the buzzer fallback.
+    const buzzerOn = this.isAlarming && (this.mode !== 'AUTO' || Boolean(info.station?.listenUrl));
     this.alarmGain.gain.setTargetAtTime(buzzerOn ? 0.14 : 0, now, 0.04);
   }
 

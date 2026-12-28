@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AM_DIAL_LABELS, FIRST_AM_CHANNEL_KHZ, LAST_AM_CHANNEL_KHZ, AM_CHANNEL_STEP_KHZ, frequencyToDrumU } from './amDial.js';
 
 function makeCanvas(width, height) {
   const canvas = document.createElement('canvas');
@@ -119,6 +120,12 @@ export function createClockDialTexture() {
   ctx.closePath();
   ctx.fill();
 
+  // Fixed frequency unit label, just above the mechanical tuning window.
+  ctx.fillStyle = 'rgba(235, 231, 220, 0.86)';
+  ctx.font = '600 17px "Helvetica Neue", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('AM kHz', cx + r * 0.705, cy - r * 0.275);
+
   // Wide-tracked "PANASONIC" below center hub
   ctx.fillStyle = cream;
   ctx.font = '700 40px "Space Grotesk", "Helvetica Neue", Arial, sans-serif';
@@ -147,121 +154,55 @@ export function createClockDialTexture() {
 }
 
 /**
- * Rotating AM frequency drum texture wrapped around a horizontal cylinder.
- * Cylinder circumference maps V (or U depending on rotation) so we draw the
- * AM scale vertically down the texture along the cylinder circumference.
- *
- * Freqs 530..1600 kHz map cleanly onto the visible arc with bold white numerals.
+ * AM frequency drum: a period-correct receiver sweep matching the rear plate.
+ * Every tick represents one North American broadcast channel (10 kHz).
+ * Major markings show the complete carrier frequency; the clock face labels kHz.
  */
 export function createTuningDrumTexture() {
-  const width = 512;
-  const height = 1024;
-  const { canvas, ctx } = makeCanvas(width, height);
+  const cw = 2048;
+  const ch = 512;
+  const { canvas, ctx } = makeCanvas(cw, ch);
+  ctx.fillStyle = '#121215';
+  ctx.fillRect(0, 0, cw, ch);
 
-  ctx.fillStyle = '#111113';
-  ctx.fillRect(0, 0, width, height);
-
-  // Subtle horizontal brushed sheen across the black drum
-  const grad = ctx.createLinearGradient(0, 0, width, 0);
-  grad.addColorStop(0, 'rgba(0,0,0,0.45)');
-  grad.addColorStop(0.18, 'rgba(255,255,255,0.03)');
-  grad.addColorStop(0.5, 'rgba(255,255,255,0.06)');
-  grad.addColorStop(0.82, 'rgba(255,255,255,0.03)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.45)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
-
-  // Map AM marks across Y in [0.16..0.84] so they cover ~245 deg of the drum
-  const marks = [
-    { freq: 530, label: '5.3', major: false },
-    { freq: 600, label: '6', major: true },
-    { freq: 700, label: '7', major: true },
-    { freq: 800, label: '8', major: true },
-    { freq: 900, label: '·', major: false },
-    { freq: 1000, label: '10', major: true },
-    { freq: 1100, label: '·', major: false },
-    { freq: 1200, label: '12', major: true },
-    { freq: 1300, label: '·', major: false },
-    { freq: 1400, label: '14', major: true },
-    { freq: 1500, label: '·', major: false },
-    { freq: 1600, label: '16', major: true },
-  ];
-
-  // Remember: Three.js CylinderGeometry wraps UV.y from 0 (bottom) to 1 (top)
-  // around the height axis, and UV.x around the circumference!
-  // We'll rotate the cylinder around X and flip our UV mapping by drawing along X
-  // OR using a rotated drum with U wrapping vertically. Let's draw along X
-  // (circumference) centered vertically, and rotate cylinder Z by PI/2 so axis is horizontal!
-  // Even simpler: draw directly onto U = circumference angle!
-  ctx.fillStyle = '#111113';
-  ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#ece7d8';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  // Wait: let's make height = circumference? No, CylinderGeometry UV.x is circumference (0..1),
-  // UV.y is axial (0..1). So make canvas 1024 wide (circumference) x 256 tall (width of drum).
-  const cw = 1024;
-  const ch = 256;
-  const { canvas: c2, ctx: x2 } = makeCanvas(cw, ch);
-
-  x2.fillStyle = '#121215';
-  x2.fillRect(0, 0, cw, ch);
-
-  const edgeGrad = x2.createLinearGradient(0, 0, 0, ch);
+  const edgeGrad = ctx.createLinearGradient(0, 0, 0, ch);
   edgeGrad.addColorStop(0, 'rgba(0,0,0,0.62)');
   edgeGrad.addColorStop(0.16, 'rgba(255,255,255,0.03)');
   edgeGrad.addColorStop(0.5, 'rgba(255,255,255,0.05)');
   edgeGrad.addColorStop(0.84, 'rgba(255,255,255,0.03)');
   edgeGrad.addColorStop(1, 'rgba(0,0,0,0.62)');
-  x2.fillStyle = edgeGrad;
-  x2.fillRect(0, 0, cw, ch);
+  ctx.fillStyle = edgeGrad;
+  ctx.fillRect(0, 0, cw, ch);
 
-  // Subtle tick marks on left edge of band
-  x2.strokeStyle = 'rgba(220,215,202,0.28)';
-  x2.lineWidth = 3;
-  for (let f = 550; f <= 1600; f += 25) {
-    const t = (f - 530) / (1600 - 530);
-    // Decreasing u puts lower AM freqs (6,7,8) ABOVE 10 and higher freqs (12,14,16) BELOW 10!
-    const u = 0.86 - t * 0.72;
-    const px = u * cw;
-    const tickLen = f % 100 === 0 ? 18 : 9;
-    x2.beginPath();
-    x2.moveTo(px, 14);
-    x2.lineTo(px, 14 + tickLen);
-    x2.stroke();
+  // Uniform 10 kHz channel marks; larger marks at the printed labels and midpoints.
+  const labels = new Set(AM_DIAL_LABELS);
+  for (let f = FIRST_AM_CHANNEL_KHZ; f <= LAST_AM_CHANNEL_KHZ; f += AM_CHANNEL_STEP_KHZ) {
+    const px = frequencyToDrumU(f) * cw;
+    const major = labels.has(f);
+    const mid = f % 50 === 0;
+    ctx.strokeStyle = major ? 'rgba(242,237,224,0.86)' : 'rgba(220,215,202,0.53)';
+    ctx.lineWidth = major ? 5 : mid ? 3.5 : 2.2;
+    ctx.beginPath();
+    ctx.moveTo(px, 28);
+    ctx.lineTo(px, 28 + (major ? 54 : mid ? 33 : 17));
+    ctx.stroke();
   }
 
-  // Labels oriented so when CylinderGeometry is rotated Z=Math.PI/2 (axis along X),
-  // the numerals sit upright facing +Z!
-  x2.fillStyle = '#f2ede0';
-  x2.textAlign = 'center';
-  x2.textBaseline = 'middle';
-
-  for (const m of marks) {
-    const t = (m.freq - 530) / (1600 - 530);
-    const u = 0.86 - t * 0.72;
-    const px = u * cw;
-    x2.save();
-    x2.translate(px, ch * 0.50);
-    x2.rotate(Math.PI / 2);
-    // Compensate cylinder circumference-vs-width ratio for chunky wide mid-century numerals
-    x2.scale(1.62, 0.92);
-    if (m.major) {
-      x2.font = '700 94px "Space Grotesk", "Helvetica Neue", Arial, sans-serif';
-      x2.fillText(m.label, 0, 0);
-    } else if (m.label === '5.3') {
-      x2.font = '700 58px "Space Grotesk", "Helvetica Neue", Arial, sans-serif';
-      x2.fillText(m.label, 0, 0);
-    } else {
-      x2.beginPath();
-      x2.arc(0, 0, 7, 0, Math.PI * 2);
-      x2.fill();
-    }
-    x2.restore();
+  // UV.x wraps around the drum. Rotate text so it reads left-to-right at the window.
+  ctx.fillStyle = '#f2ede0';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const freq of AM_DIAL_LABELS) {
+    ctx.save();
+    ctx.translate(frequencyToDrumU(freq) * cw, ch * 0.54);
+    ctx.rotate(Math.PI / 2);
+    ctx.scale(1.45, 0.92);
+    ctx.font = '700 94px "Space Grotesk", "Helvetica Neue", Arial, sans-serif';
+    ctx.fillText(String(freq), 0, 0, 300);
+    ctx.restore();
   }
 
-  const tex = finalizeTexture(c2);
+  const tex = finalizeTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   return tex;

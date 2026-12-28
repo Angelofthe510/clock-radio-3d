@@ -181,6 +181,39 @@ body {
   font-weight: 600;
 }
 
+/* Historic station preset — player opens separately on deliberate click */
+.station-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+.station-preset, .station-listen {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--blue);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 5px 7px;
+  background: transparent;
+  text-decoration: none;
+  cursor: pointer;
+}
+.station-preset:hover, .station-listen:hover {
+  color: var(--cream);
+  background: rgba(255, 250, 240, 0.12);
+}
+.station-preset[aria-pressed='true'] {
+  color: #191714;
+  background: var(--cream);
+}
+.station-preset:focus-visible, .station-listen:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.station-listen[hidden] { display: none; }
 /* Hover / drag tooltip */
 .knob-tooltip {
   position: fixed;

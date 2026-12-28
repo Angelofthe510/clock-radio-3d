@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { frequencyPosition, frequencyToDrumU } from './amDial.js';
 import {
   createBackLabelTexture,
   createBottomPlateTexture,
@@ -922,11 +923,9 @@ export function createRC1091Model() {
   };
 
   const setFrequency = (freq) => {
-    const clamped = Math.max(530, Math.min(1600, freq));
-    const t = (clamped - 530) / (1600 - 530);
-    // Match decreasing-u texture mapping so u sits dead-center facing +Z inside the window,
-    // with lower numbers (6, 7, 8) above 10 and higher numbers (12, 14, 16) below 10!
-    const u = 0.86 - t * 0.72;
+    const t = frequencyPosition(freq);
+    // Use the shared texture map so the selected frequency faces +Z at the fixed index.
+    const u = frequencyToDrumU(freq);
     drumMesh.rotation.x = u * Math.PI * 2;
     tuningKnob.rotation.z = -t * Math.PI * 3.5;
   };
@@ -965,7 +964,7 @@ export function createRC1091Model() {
   };
 
   // Initial iconic pose matching the reference eBay photo:
-  // ~9:47 AM, alarm around 7:30, tuned to 1000 kHz ("10" centered in window!), mode OFF
+  // ~9:47 AM, alarm around 7:30, tuned to 1000 kHz (1000 centered in the window), mode OFF
   setClockHands(9 * 60 + 47, 22);
   setAlarmHand(7 * 60 + 30);
   setFrequency(1000);
